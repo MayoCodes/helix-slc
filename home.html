@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Helix - Your Pet Dashboard</title>
+    <link rel="stylesheet" href="style_new.css">
+    
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    
+    <!-- Babylon.js -->
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+    
+    <style>
+        body { margin: 0; overflow: hidden; }
+        .dashboard { min-height: 100vh; height: 100vh; background: #2C3E50; padding-top: 70px; }
+        .dashboard-split { display: grid; grid-template-columns: 70% 30%; height: calc(100vh - 70px); }
+        .scene-container { position: relative; background: linear-gradient(135deg, #1a252f 0%, #2C3E50 100%); overflow: hidden; }
+        #renderCanvas { width: 100%; height: 100%; display: block; outline: none; }
+        .scene-info { position: absolute; top: 20px; left: 20px; background: rgba(0, 0, 0, 0.7); padding: 1.5rem; border-radius: 12px; color: white; backdrop-filter: blur(10px); z-index: 10; }
+        .scene-info h3 { margin: 0 0 1rem 0; font-size: 1.5rem; color: #4A9B9B; }
+        .stats-overlay { display: flex; flex-direction: column; gap: 0.5rem; }
+        .stat { font-size: 0.95rem; color: rgba(255, 255, 255, 0.9); }
+        .stat span { color: #4A9B9B; font-weight: 600; }
+        .control-panel { background: #FFFFFF; display: flex; flex-direction: column; overflow-y: auto; }
+        .control-header { padding: 2rem; border-bottom: 2px solid #e0e0e0; background: #F8F9FA; }
+        .control-header h2 { margin: 0 0 0.5rem 0; color: #2C3E50; font-size: 1.8rem; }
+        .control-header p { margin: 0; color: #666; font-size: 0.95rem; }
+        .action-buttons { padding: 2rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; flex: 1; align-content: start; }
+        .action-btn { background: #F8F9FA; border: 2px solid #e0e0e0; border-radius: 12px; padding: 1.5rem 1rem; cursor: pointer; transition: all 0.3s ease; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+        .action-btn:hover { background: #4A9B9B; border-color: #4A9B9B; transform: translateY(-3px); box-shadow: 0 5px 15px rgba(74, 155, 155, 0.3); }
+        .action-btn.active { background: #4A9B9B; border-color: #4A9B9B; }
+        .action-btn.active .btn-label { color: #FFFFFF; }
+        .btn-icon { font-size: 2rem; }
+        .btn-label { font-weight: 600; color: #2C3E50; font-size: 0.95rem; transition: color 0.3s ease; }
+        .action-btn:hover .btn-label { color: #FFFFFF; }
+        .control-footer { padding: 2rem; border-top: 2px solid #e0e0e0; }
+        .btn-secondary-action { width: 100%; padding: 1rem; background: transparent; border: 2px solid #2C3E50; border-radius: 8px; color: #2C3E50; font-weight: 600; cursor: pointer; transition: all 0.3s ease; }
+        .btn-secondary-action:hover { background: #2C3E50; color: #FFFFFF; }
+    </style>
+</head>
+<body>
+    <nav id="navbar">
+        <div class="nav-container">
+            <a href="index.html" class="logo"><span class="logo-text">HELIX</span></a>
+            <div class="nav-auth-buttons">
+                <button class="btn-nav btn-logout" onclick="handleLogout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <section class="dashboard">
+        <div class="dashboard-split">
+            <div class="scene-container">
+                <canvas id="renderCanvas"></canvas>
+                <div class="scene-info">
+                    <h3 id="petName">Your Cat</h3>
+                    <div class="stats-overlay">
+                        <div class="stat">Health: <span>100%</span></div>
+                        <div class="stat">Happiness: <span>85%</span></div>
+                        <div class="stat">Energy: <span>70%</span></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="control-panel">
+                <div class="control-header">
+                    <h2>Pet Actions</h2>
+                    <p id="userGreeting">Development Mode</p>
+                    
+                    <!-- Model Selector -->
+                    <div style="margin-top: 1rem;">
+                        <label for="modelSelect" style="display: block; margin-bottom: 0.5rem; color: #2C3E50; font-weight: 600;">Choose Pet:</label>
+                        <select id="modelSelect" onchange="switchModel()" style="width: 100%; padding: 0.75rem; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 1rem; cursor: pointer; background: white;">
+                            <option value="a" selected>Pet A</option>
+                            <option value="b">Pet B</option>
+                            <option value="c">Pet C</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="action-buttons" id="animButtons">
+                    <!-- Animation buttons will be added dynamically -->
+                </div>
+                
+                <div class="control-footer">
+                    <button class="btn-secondary-action" onclick="window.location.href='index.html'">Back to Landing</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // Firebase Config - Optional for development
+        const firebaseConfig = {
+            apiKey: "AIzaSyAihB6sYRLLfVOqupIxn5NJWLHzaA8tJRo",
+            authDomain: "helix-fbla.firebaseapp.com",
+            projectId: "helix-fbla",
+            storageBucket: "helix-fbla.firebasestorage.app",
+            messagingSenderId: "154951525413",
+            appId: "1:154951525413:web:3fa89cc765fcec9cf0cbcc"
+        };
+        
+        // Check if Firebase is configured
+        const isFirebaseConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY";
+        
+        if (isFirebaseConfigured) {
+            firebase.initializeApp(firebaseConfig);
+            const auth = firebase.auth();
+            
+            // Firebase Auth
+            auth.onAuthStateChanged(user => {
+                if (user) {
+                    document.getElementById('userGreeting').textContent = `Welcome, ${user.displayName || user.email}!`;
+                    document.getElementById('petName').textContent = `${user.displayName ? user.displayName + "'s" : "Your"} Cat`;
+                } else {
+                    window.location.href = 'index.html';
+                }
+            });
+        } else {
+            // Development mode - no auth required
+            console.log("🔧 DEVELOPMENT MODE - Firebase not configured");
+            document.getElementById('userGreeting').textContent = 'Development Mode';
+            document.getElementById('petName').textContent = MODELS[currentModelKey].name;
+        }
+        
+        const canvas = document.getElementById('renderCanvas');
+        const engine = new BABYLON.Engine(canvas, true);
+        let scene, camera, model, animations = {}, currentAnimGroup = null;
+        
+        // ==========================================
+        // MODEL SELECTION - Change this to switch models
+        // ==========================================
+        const MODELS = {
+            a: { file: "Cat.glb", name: "Pet A" },
+            b: { file: "run.glb", name: "Pet B" },
+            c: { file: "Leopard_Hybrid_A2.glb", name: "Pet C" }
+        };
+        
+        // CHANGE THIS LINE to switch models: 'a', 'b', or 'c'
+        let currentModelKey = 'a';
+        let currentModelFile = MODELS[currentModelKey].file;
+        
+        function createScene() {
+            scene = new BABYLON.Scene(engine);
+            
+            camera = new BABYLON.ArcRotateCamera("camera", Math.PI / 2, Math.PI / 3, 6, new BABYLON.Vector3(0, 1, 0), scene);
+            camera.attachControl(canvas, true);
+            camera.lowerRadiusLimit = 3;
+            camera.upperRadiusLimit = 15;
+            
+            const hemiLight = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
+            hemiLight.intensity = 0.6;
+            
+            const dirLight = new BABYLON.DirectionalLight("dir", new BABYLON.Vector3(-1, -2, -1), scene);
+            dirLight.position = new BABYLON.Vector3(5, 10, 5);
+            dirLight.intensity = 0.8;
+            
+            const ground = BABYLON.MeshBuilder.CreateGround("ground", { width: 30, height: 30 }, scene);
+            const groundMat = new BABYLON.StandardMaterial("groundMat", scene);
+            groundMat.diffuseColor = new BABYLON.Color3(0.17, 0.24, 0.31);
+            ground.material = groundMat;
+            
+            // Load background
+            const panoramaTexture = new BABYLON.Texture("bg.jpg", scene);
+            panoramaTexture.onLoadObservable.addOnce(() => {
+                const skybox = BABYLON.MeshBuilder.CreateSphere("skybox", { diameter: 5000 }, scene);
+                skybox.infiniteDistance = true;
+                const skyMat = new BABYLON.StandardMaterial("skyMat", scene);
+                skyMat.backFaceCulling = false;
+                skyMat.emissiveTexture = panoramaTexture;
+                skyMat.emissiveTexture.coordinatesMode = BABYLON.Texture.FIXED_EQUIRECTANGULAR_MODE;
+                skyMat.emissiveTexture.vScale = -1;
+                skyMat.disableLighting = true;
+                skybox.material = skyMat;
+            });
+            
+            // Load initial model
+            loadModel(currentModelFile);
+            
+            return scene;
+        }
+        
+        function loadModel(modelFile) {
+            console.log(`Loading model: ${modelFile}`);
+            
+            // CRITICAL: Remove previous model completely
+            if (model) {
+                console.log("Disposing previous model...");
+                // Dispose all child meshes
+                model.getChildMeshes().forEach(mesh => {
+                    if (mesh.material) {
+                        mesh.material.dispose();
+                    }
+                    mesh.dispose();
+                });
+                // Dispose the root
+                model.dispose();
+                model = null;
+            }
+            
+            // Stop all animations
+            if (currentAnimGroup) {
+                currentAnimGroup.stop();
+                currentAnimGroup = null;
+            }
+            
+            // Clear animations dictionary
+            animations = {};
+            
+            // Clear animation buttons
+            document.getElementById('animButtons').innerHTML = '<p style="padding: 2rem; text-align: center; color: #666;">Loading...</p>';
+            
+            // Load new model
+            BABYLON.SceneLoader.ImportMesh("", "", modelFile, scene, 
+                (meshes, particleSystems, skeletons, animationGroups) => {
+                    console.log(`=== MODEL LOADED: ${modelFile} ===`);
+                    console.log(`Number of meshes loaded: ${meshes.length}`);
+                    
+                    // Set the root model
+                    model = meshes[0];
+                    
+                    // Mark these meshes as part of current model
+                    meshes.forEach(mesh => {
+                        mesh.metadata = { modelFile: modelFile };
+                    });
+                    
+                    console.log("=== FIXING MATERIALS ===");
+                    model.getChildMeshes().forEach(mesh => {
+                        console.log(`Mesh: ${mesh.name}`);
+                        
+                        if (mesh.material) {
+                            const mat = mesh.material;
+                            console.log(`  Material: ${mat.name}, Type: ${mat.getClassName()}`);
+                            
+                            // Fix PBR materials (GLB default)
+                            if (mat.getClassName() === "PBRMaterial") {
+                                
+                                // Handle textures with alpha (for whiskers, fur edges)
+                                if (mat.albedoTexture) {
+                                    console.log(`  Has albedo texture: ${mat.albedoTexture.name || 'unnamed'}`);
+                                    
+                                    // Check if texture actually has alpha channel
+                                    if (mat.albedoTexture.hasAlpha) {
+                                        // Use ALPHA TEST mode for cut-out transparency (whiskers)
+                                        mat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHATEST;
+                                        mat.alphaCutOff = 0.5; // Values below 0.5 = transparent
+                                        mat.useAlphaFromAlbedoTexture = true;
+                                        console.log(`  Using ALPHA TEST for transparency`);
+                                    } else {
+                                        // Fully opaque - no transparency
+                                        mat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_OPAQUE;
+                                        mat.useAlphaFromAlbedoTexture = false;
+                                        console.log(`  Using OPAQUE mode`);
+                                    }
+                                }
+                                
+                                // Fix metallic/roughness for fur
+                                if (!mat.metallicTexture) {
+                                    mat.metallic = 0; // Fur is not metallic
+                                    mat.roughness = 1.0; // Fur is very rough
+                                }
+                                
+                                // Disable two-sided rendering (fixes white outline)
+                                mat.backFaceCulling = true;
+                                mat.twoSidedLighting = false;
+                                
+                                // Fix for black whiskers - ensure proper rendering
+                                mat.forceIrradianceInFragment = false;
+                                mat.usePhysicalLightFalloff = false;
+                                
+                                console.log(`  ✓ Fixed PBR material`);
+                            }
+                            
+                            // Fix Standard materials
+                            if (mat.getClassName() === "StandardMaterial") {
+                                if (mat.diffuseTexture && mat.diffuseTexture.hasAlpha) {
+                                    // For whiskers on StandardMaterial
+                                    mat.opacityTexture = mat.diffuseTexture;
+                                    mat.useAlphaFromDiffuseTexture = true;
+                                }
+                                mat.backFaceCulling = true;
+                                mat.twoSidedLighting = false;
+                                console.log(`  ✓ Fixed Standard material`);
+                            }
+                        }
+                    });
+                    
+                    console.log("=========================");
+                    
+                    // Position model
+                    const bounds = model.getHierarchyBoundingVectors();
+                    const size = bounds.max.subtract(bounds.min);
+                    const scale = 3 / Math.max(size.x, size.y, size.z);
+                    model.scaling.setAll(scale);
+                    model.computeWorldMatrix(true);
+                    
+                    const newBounds = model.getHierarchyBoundingVectors();
+                    const center = BABYLON.Vector3.Center(newBounds.min, newBounds.max);
+                    model.position = new BABYLON.Vector3(-center.x, -newBounds.min.y, -center.z);
+                    
+                    // Setup animations
+                    animationGroups.forEach(ag => {
+                        const name = ag.name.split('|')[1] || ag.name;
+                        animations[name.toLowerCase()] = ag;
+                        console.log(`Animation: ${name}`);
+                    });
+                    
+                    createAnimationButtons();
+                    if (Object.keys(animations).length > 0) {
+                        playAnimation(Object.keys(animations)[0]);
+                    }
+                },
+                null,
+                (scene, msg) => {
+                    console.error(`Load error for ${modelFile}:`, msg);
+                    alert(`Failed to load ${modelFile}. Make sure the file exists in the same folder as home.html`);
+                }
+            );
+        }
+        
+        function loadSelectedModel() {
+            const select = document.getElementById('modelSelect');
+            const selectedModel = select.value;
+            currentModelFile = selectedModel;
+            loadModel(selectedModel);
+        }
+        
+        function createAnimationButtons() {
+            const container = document.getElementById('animButtons');
+            container.innerHTML = '';
+            
+            Object.keys(animations).forEach(name => {
+                const btn = document.createElement('button');
+                btn.className = 'action-btn';
+                btn.setAttribute('data-animation', name);
+                btn.onclick = () => playAnimation(name);
+                btn.innerHTML = `
+                    <span class="btn-icon">🐱</span>
+                    <span class="btn-label">${name.charAt(0).toUpperCase() + name.slice(1)}</span>
+                `;
+                container.appendChild(btn);
+            });
+        }
+        
+        function playAnimation(name) {
+            if (!animations[name]) return;
+            if (currentAnimGroup) currentAnimGroup.stop();
+            animations[name].start(true);
+            currentAnimGroup = animations[name];
+            
+            document.querySelectorAll('.action-btn').forEach(b => b.classList.remove('active'));
+            const btn = document.querySelector(`[data-animation="${name}"]`);
+            if (btn) btn.classList.add('active');
+        }
+        
+        function switchModel() {
+            const select = document.getElementById('modelSelect');
+            currentModelKey = select.value;
+            currentModelFile = MODELS[currentModelKey].file;
+            
+            console.log(`=== SWITCHING MODEL ===`);
+            console.log(`From: ${model ? 'existing model' : 'none'}`);
+            console.log(`To: ${MODELS[currentModelKey].name} (${currentModelFile})`);
+            
+            // Update pet name immediately
+            document.getElementById('petName').textContent = MODELS[currentModelKey].name;
+            
+            // Load new model (loadModel handles cleanup)
+            loadModel(currentModelFile);
+        }
+        
+        function handleLogout() {
+            if (isFirebaseConfigured) {
+                firebase.auth().signOut().then(() => {
+                    window.location.href = 'index.html';
+                });
+            } else {
+                window.location.href = 'index.html';
+            }
+        }
+        
+        scene = createScene();
+        engine.runRenderLoop(() => scene.render());
+        window.addEventListener('resize', () => engine.resize());
+    </script>
+</body>
+</html>
